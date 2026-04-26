@@ -28,7 +28,7 @@ import { useImageSourceInputs } from "./hooks/use-image-source-inputs";
 import { useImageSubmit } from "./hooks/use-image-submit";
 import { buildConversationPreviewSource, buildImageDataUrl } from "./view-utils";
 
-type ImageAspectRatio = "1:1" | "4:3" | "3:2" | "16:9" | "21:9" | "9:16";
+type ImageAspectRatio = "auto" | "1:1" | "4:3" | "3:2" | "16:9" | "21:9" | "9:16";
 type ImageResolutionTier = "sd" | "2k" | "4k";
 type ImageResolutionAccess = "free" | "paid";
 type ImageResolutionPreset = {
@@ -39,6 +39,7 @@ type ImageResolutionPreset = {
 };
 
 const imageAspectRatioOptions: Array<{ label: string; value: ImageAspectRatio }> = [
+  { label: "Auto (AI 决定)", value: "auto" },
   { label: "1:1", value: "1:1" },
   { label: "4:3", value: "4:3" },
   { label: "3:2", value: "3:2" },
@@ -78,6 +79,9 @@ const imageResolutionPresets: Record<ImageAspectRatio, ImageResolutionPreset[]> 
     { tier: "2k", label: "Paid 2K", value: "1440x2560", access: "paid" },
     { tier: "4k", label: "Paid 4K", value: "2160x3840", access: "paid" },
   ],
+  auto: [
+    { tier: "sd", label: "AI 自动决定", value: "auto", access: "free" },
+  ],
 };
 
 const modeOptions: Array<{ label: string; value: ImageMode; description: string }> = [
@@ -102,6 +106,9 @@ const modeLabelMap: Record<ImageMode, string> = {
 };
 
 function formatResolutionLabel(value: string) {
+  if (value === "auto") {
+    return "AI 自动决定";
+  }
   return value.replace("x", " x ");
 }
 
@@ -793,7 +800,7 @@ export default function ImagePage() {
         "grid h-full min-h-0 grid-cols-1 gap-3",
         historyCollapsed
           ? "grid-rows-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)]"
-          : "grid-rows-[minmax(0,1fr)_auto] lg:grid-cols-[320px_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]",
+          : "grid-rows-[minmax(0,1fr)_auto] lg:grid-cols-[260px_minmax(0,1fr)] xl:grid-cols-[300px_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]",
       )}
     >
       {!historyCollapsed ? (

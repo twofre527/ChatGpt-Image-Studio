@@ -120,9 +120,9 @@ export function PromptComposer({
     ) : null;
 
   return (
-    <div className="shrink-0 border-t border-stone-200 bg-white px-3 py-3 sm:px-5 sm:py-4">
-      <div className="mx-auto flex max-w-[1120px] flex-col gap-3">
-        <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+    <div className="shrink-0 border-t border-stone-200 bg-white px-3 py-2 sm:px-4 sm:py-3">
+      <div className="mx-auto flex max-w-[1120px] flex-col gap-2">
+        <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
           <div className="inline-flex rounded-full bg-stone-100 p-1">
             {modeOptions.map((item) => (
               <button
@@ -144,7 +144,7 @@ export function PromptComposer({
           <div className="flex flex-wrap items-center gap-2">
             {mode === "generate" && !hasGenerateReferences ? (
               <Select value={imageAspectRatio} onValueChange={onImageAspectRatioChange}>
-                <SelectTrigger className="h-10 w-[108px] rounded-full border-stone-200 bg-white text-sm font-medium text-stone-700 shadow-none focus-visible:ring-0">
+                <SelectTrigger className="h-9 w-[100px] rounded-full border-stone-200 bg-white text-sm font-medium text-stone-700 shadow-none focus-visible:ring-0">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -157,10 +157,10 @@ export function PromptComposer({
               </Select>
             ) : null}
 
-            {mode === "generate" && !hasGenerateReferences ? (
+            {mode === "generate" && !hasGenerateReferences && imageAspectRatio !== "auto" ? (
               <Select value={imageResolutionTier} onValueChange={onImageResolutionTierChange}>
                 <SelectTrigger
-                  className="h-10 w-[238px] rounded-full border-stone-200 bg-white text-sm font-medium text-stone-700 shadow-none focus-visible:ring-0"
+                  className="h-9 w-[220px] rounded-full border-stone-200 bg-white text-sm font-medium text-stone-700 shadow-none focus-visible:ring-0"
                   title={imageResolutionTierLabel}
                 >
                   <SelectValue>{imageResolutionTierLabel}</SelectValue>
@@ -180,7 +180,7 @@ export function PromptComposer({
             {mode === "generate" && !hasGenerateReferences ? (
               <Select value={imageQuality} onValueChange={onImageQualityChange}>
                 <SelectTrigger
-                  className="h-10 w-[136px] rounded-full border-stone-200 bg-white text-sm font-medium text-stone-700 shadow-none focus-visible:ring-0"
+                  className="h-9 w-[128px] rounded-full border-stone-200 bg-white text-sm font-medium text-stone-700 shadow-none focus-visible:ring-0"
                   title={imageQualityOptions.find((item) => item.value === imageQuality)?.description}
                 >
                   <SelectValue>{`质量 ${imageQualityLabel}`}</SelectValue>
@@ -212,7 +212,7 @@ export function PromptComposer({
 
             {mode === "upscale" ? (
               <Select value={upscaleScale} onValueChange={onUpscaleScaleChange}>
-                <SelectTrigger className="h-10 w-[132px] rounded-full border-stone-200 bg-white text-sm font-medium text-stone-700 shadow-none focus-visible:ring-0">
+                <SelectTrigger className="h-9 w-[120px] rounded-full border-stone-200 bg-white text-sm font-medium text-stone-700 shadow-none focus-visible:ring-0">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -287,16 +287,21 @@ export function PromptComposer({
             </div>
           ) : null}
 
-          <div className="border-b border-stone-200 px-4 py-2">
-            <Textarea
-              value={commonPrompt}
-              onChange={(event) => onCommonPromptChange(event.target.value)}
-              placeholder="Common Prompt: 此处内容会自动拼接在下方每行提示词前（可选）"
-              className="min-h-[38px] max-h-[120px] resize-none border-0 bg-transparent !p-1 text-sm font-medium text-stone-600 shadow-none placeholder:text-stone-400 focus-visible:ring-0 overflow-y-auto"
-            />
-          </div>
+          <div className="relative px-4 pb-2 pt-1.5">
+            <div
+              className="group relative mb-1.5 flex max-w-fit items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50/80 px-2 py-1 transition-all hover:border-stone-300 hover:bg-white focus-within:border-stone-400 focus-within:bg-white focus-within:shadow-sm"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <span className="shrink-0 text-[10px] font-bold tracking-wider text-stone-400 uppercase">Common</span>
+              <input
+                type="text"
+                value={commonPrompt}
+                onChange={(event) => onCommonPromptChange(event.target.value)}
+                placeholder="在此输入公用提示词..."
+                className="w-32 bg-transparent text-[11px] font-medium text-stone-600 outline-none transition-all placeholder:text-stone-300 focus:w-64"
+              />
+            </div>
 
-          <div className="px-4 pb-2 pt-3">
             <Textarea
               ref={textareaRef}
               value={imagePrompt}
@@ -319,7 +324,7 @@ export function PromptComposer({
                   }
                 }
               }}
-              className="min-h-[92px] max-h-[480px] resize-none border-0 bg-transparent !px-1 !pt-1 !pb-1 text-[15px] leading-7 text-stone-900 shadow-none placeholder:text-stone-400 focus-visible:ring-0 overflow-y-auto"
+              className="min-h-[56px] max-h-[240px] resize-none border-0 bg-transparent !px-1 !pt-0.5 !pb-1 text-[15px] leading-7 text-stone-900 shadow-none placeholder:text-stone-400 focus-visible:ring-0 overflow-y-auto"
             />
           </div>
 
