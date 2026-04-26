@@ -331,27 +331,50 @@ API 函数签名中 `retries` 参数默认值为 `0`，调用时显式传 `2`。
 
 ---
 
-## 六、选区编辑（Inpaint / Selection Edit）
+## 六、循环生图详情（Loop Sidebar Tab）
 
 ### 功能描述
 
-图片 turn 的每张图片下方有"画笔"按钮，点击后打开选区编辑器（`ImageEditModal`）。用户可在图片上框选区域，输入提示词，提交后发起选区级别的 inpaint 请求。
+当某个对话有循环生图记录（turn 含 `loopInfo`）时，历史记录列表项下方会出现「查看循环详细」按钮，点击后左侧边栏切换至 `loop` Tab，以时间线形式展示当前对话所有循环 Turn 的进度、提示词和缩略图预览。
+
+### 触发入口
+
+历史记录列表项：
+
+```tsx
+{conversation.turns?.some((t) => t.loopInfo) && (
+  <button
+    type="button"
+    onClick={(e) => {
+      e.stopPropagation();
+      focusConversation(conversation.id);
+      setSidebarTab("loop");
+    }}
+    className="mt-2 flex items-center gap-1.5 text-[11px] font-medium text-stone-500 transition hover:text-stone-900"
+  >
+    <Sparkles className="size-3" />
+    查看循环详细
+  </button>
+)}
+```
 
 ### 关键实现
 
-**`editorTarget` State**：
+**`sidebarTab` State**：
 
 ```ts
-const [editorTarget, setEditorTarget] = useState<{
-  conversationId: string;
-  turnId: string;
-  image: StoredImage;
-  imageName: string;
-  sourceDataUrl: string;
-} | null>(null);
+const [sidebarTab, setSidebarTab] = useState<"history" | "loop">("history");
 ```
 
-**`handleSelectionEditSubmit`**：优先使用 `file_id + gen_id + source_account_id` 形成 `InpaintSourceReference` 进行后端选区编辑；若账号找不到，自动 fallback 为上传原图方式（`shouldFallbackSelectionEdit` 函数判断错误类型）。
+**Loop Tab 渲染**：筛选 `selectedConversationTurns.filter(t => t.loopInfo)`，以带时间线连接线的卡片列表展示；每个卡片包含：
+- 轮次与提示词序号（`第 X/Y 轮 · Z/W 张`）
+- Turn 创建时间
+- 提示词摘要（`line-clamp-2`）
+- 图片缩略图网格（`size-12`），加载中显示 Spinner，成功后显示 `b64_json` base64 图
+
+**关闭方式**：侧边栏右上角 `X` 按钮点击后执行 `setSidebarTab("history")` 返回历史记录。
+
+**循环进度 Banner**：`loopProgress` 非空时，在主内容区顶部渲染粘性横幅，包含进度文字、停止按钮、「查看详细」快捷跳转（同时展开侧边栏并切换 Tab）。
 
 ---
 

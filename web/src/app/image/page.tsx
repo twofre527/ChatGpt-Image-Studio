@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "react-medium-image-zoom/dist/styles.css";
-import { ChevronsDown } from "lucide-react";
+import { ChevronsDown, LoaderCircle, Sparkles } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import JSZip from "jszip";
 import { saveAs } from "file-saver";
@@ -369,6 +370,7 @@ export default function ImagePage() {
   const [submitElapsedSeconds, setSubmitElapsedSeconds] = useState(0);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const [viewMode, setViewMode] = useState<"grid" | "gallery">("grid");
+  const [sidebarTab, setSidebarTab] = useState<"history" | "loop">("history");
   const [loopCount, setLoopCount] = useState("1");
   const [loopProgress, setLoopProgress] = useState<{ round: number; totalRounds: number; promptIndex: number; totalPrompts: number } | null>(null);
   const [isLoopStopping, setIsLoopStopping] = useState(false);
@@ -738,12 +740,13 @@ export default function ImagePage() {
     const zip = new JSZip();
     const folder = zip.folder(selectedConversation?.title || "chatgpt-images");
 
+    let imageIndex = 1;
     const imagesToDownload = selectedConversationTurns.flatMap((turn) =>
       turn.images
         .filter((img) => img.status === "success" && img.b64_json)
-        .map((img, idx) => ({
+        .map((img) => ({
           b64: img.b64_json!,
-          name: `image-${turn.id.slice(0, 8)}-${idx + 1}.png`,
+          name: `image-${String(imageIndex++).padStart(3, "0")}.png`,
         }))
     );
 
@@ -807,12 +810,15 @@ export default function ImagePage() {
         <HistorySidebar
           conversations={conversations}
           selectedConversationId={selectedConversationId}
+          selectedConversationTurns={selectedConversationTurns}
+          sidebarTab={sidebarTab}
           isLoadingHistory={isLoadingHistory}
           hasActiveTasks={isSubmitting}
           activeConversationIds={activeConversationIds}
           modeLabelMap={modeLabelMap}
           buildConversationPreviewSource={buildConversationPreviewSource}
           formatConversationTime={formatConversationTime}
+          onSidebarTabChange={setSidebarTab}
           onCreateDraft={() => handleCreateDraft(resetComposer, textareaRef)}
           onClearHistory={handleClearHistory}
           onFocusConversation={focusConversation}
@@ -821,6 +827,49 @@ export default function ImagePage() {
       ) : null}
 
       <div className="order-1 flex min-h-0 flex-col overflow-hidden rounded-[30px] border border-stone-200 bg-white shadow-[0_14px_40px_rgba(15,23,42,0.05)] lg:order-none">
+        {loopProgress && (
+          <div className="sticky top-0 z-50 flex items-center justify-between border-b border-orange-100 bg-orange-50/90 px-4 py-2.5 backdrop-blur-sm animate-in fade-in slide-in-from-top-4 duration-500">
+            <div className="flex items-center gap-3">
+              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-orange-100 text-orange-600 shadow-inner">
+                <Sparkles className="h-4 w-4 animate-pulse" />
+              </div>
+              <div className="flex flex-col">
+                <span className="text-[13px] font-bold text-orange-900 leading-tight">循环任务进行中</span>
+                <span className="text-[11px] font-medium text-orange-700/80">
+                  第 {loopProgress.round}/{loopProgress.totalRounds} 轮 · 提示词 {loopProgress.promptIndex}/{loopProgress.totalPrompts}
+                </span>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8 rounded-full bg-white/50 px-3 text-[11px] font-semibold text-orange-700 hover:bg-white hover:text-orange-800 shadow-sm transition-all"
+                onClick={() => {
+                  setSidebarTab("loop");
+                }}
+              >
+                查看详细
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8 rounded-full bg-orange-600 px-3 text-[11px] font-bold text-white hover:bg-orange-700 shadow-sm transition-all active:scale-95 disabled:opacity-50"
+                onClick={handleStopLoop}
+                disabled={isLoopStopping}
+              >
+                {isLoopStopping ? (
+                  <>
+                    <LoaderCircle className="mr-1.5 h-3 w-3 animate-spin" />
+                    正在停止
+                  </>
+                ) : (
+                  "停止任务"
+                )}
+              </Button>
+            </div>
+          </div>
+        )}
         <WorkspaceHeader
           historyCollapsed={historyCollapsed}
           selectedConversationTitle={selectedConversation?.title}
@@ -895,9 +944,9 @@ export default function ImagePage() {
           maskInputRef={maskInputRef}
           onModeChange={setMode}
           onImageCountChange={setImageCount}
-          onImageAspectRatioChange={setImageAspectRatio}
-          onImageResolutionTierChange={setImageResolutionTier}
-          onImageQualityChange={setImageQuality}
+          onImageAspectRatioChange={(value) => setImageAspectRatio(value as ImageAspectRatio)}
+          onImageResolutionTierChange={(value) => setImageResolutionTier(value as ImageResolutionTier)}
+          onImageQualityChange={(value) => setImageQuality(value as ImageQuality)}
           onUpscaleScaleChange={setUpscaleScale}
           onPromptChange={setImagePrompt}
           onCommonPromptChange={setCommonPrompt}
@@ -911,8 +960,16 @@ export default function ImagePage() {
       </div>
 
       <ImageEditModal
-        target={editorTarget}
-        onClose={closeSelectionEditor}
+        key={editorTarget?.turnId || "image-edit-modal"}
+        open={Boolean(editorTarget)}
+        imageName={editorTarget?.imageName || "image.png"}
+        imageSrc={editorTarget?.sourceDataUrl || ""}
+        isSubmitting={isSubmitting}
+        onClose={() => {
+          if (!isSubmitting) {
+            closeSelectionEditor();
+          }
+        }}
         onSubmit={handleSelectionEditSubmit}
       />
     </section>
