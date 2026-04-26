@@ -355,13 +355,15 @@ export async function generateImageWithOptions(
     count?: number;
     size?: string;
     quality?: ImageQuality;
+    commonPrompt?: string;
   } = {},
 ) {
-  const { model = "gpt-image-2", count = 1, size, quality = "high" } = options;
+  const { model = "gpt-image-2", count = 1, size, quality = "high", commonPrompt } = options;
   return httpRequest<ImageResponse>("/v1/images/generations", {
     method: "POST",
     body: {
       prompt,
+      common_prompt: commonPrompt,
       model,
       n: Math.max(1, count),
       size: size?.trim() || undefined,
@@ -373,12 +375,14 @@ export async function generateImageWithOptions(
 
 export async function editImage({
   prompt,
+  commonPrompt,
   images,
   mask,
   sourceReference,
   model = "gpt-image-2",
 }: {
   prompt: string;
+  commonPrompt?: string;
   images: File[];
   mask?: File | null;
   sourceReference?: InpaintSourceReference;
@@ -386,6 +390,9 @@ export async function editImage({
 }) {
   const formData = new FormData();
   formData.append("prompt", prompt);
+  if (commonPrompt) {
+    formData.append("common_prompt", commonPrompt);
+  }
   formData.append("model", model);
   formData.append("response_format", "b64_json");
   images.forEach((file) => formData.append("image", file));
@@ -412,16 +419,21 @@ export async function editImage({
 export async function upscaleImage({
   image,
   prompt,
+  commonPrompt,
   scale,
   model = "gpt-image-2",
 }: {
   image: File;
   prompt?: string;
+  commonPrompt?: string;
   scale?: string;
   model?: ImageModel;
 }) {
   const formData = new FormData();
   formData.append("image", image);
+  if (commonPrompt) {
+    formData.append("common_prompt", commonPrompt);
+  }
   formData.append("model", model);
   formData.append("response_format", "b64_json");
   formData.append("scale", scale || "2x");

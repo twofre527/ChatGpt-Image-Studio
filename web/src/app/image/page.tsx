@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "react-medium-image-zoom/dist/styles.css";
 import { ChevronsDown } from "lucide-react";
+import { toast } from "sonner";
+import JSZip from "jszip";
+import { saveAs } from "file-saver";
 
 import { ImageEditModal } from "@/components/image-edit-modal";
 import { fetchAccounts, fetchConfig, type Account, type ImageQuality } from "@/lib/api";
@@ -23,7 +26,7 @@ import { WorkspaceHeader } from "./components/workspace-header";
 import { useImageHistory } from "./hooks/use-image-history";
 import { useImageSourceInputs } from "./hooks/use-image-source-inputs";
 import { useImageSubmit } from "./hooks/use-image-submit";
-import { buildConversationPreviewSource } from "./view-utils";
+import { buildConversationPreviewSource, buildImageDataUrl } from "./view-utils";
 
 type ImageAspectRatio = "1:1" | "4:3" | "3:2" | "16:9" | "21:9" | "9:16";
 type ImageResolutionTier = "sd" | "2k" | "4k";
@@ -81,6 +84,7 @@ const modeOptions: Array<{ label: string; value: ImageMode; description: string 
   { label: "生成", value: "generate", description: "提示词生成新图，也可上传参考图辅助生成" },
   { label: "编辑", value: "edit", description: "上传图像后局部或整体改图" },
   { label: "放大", value: "upscale", description: "提升清晰度并放大细节" },
+  { label: "循环", value: "loop", description: "输入多行提示词并按设定轮数自动循环批量生图" },
 ];
 
 const upscaleOptions = ["2x", "4x"];
@@ -94,6 +98,7 @@ const modeLabelMap: Record<ImageMode, string> = {
   generate: "生成",
   edit: "编辑",
   upscale: "放大",
+  loop: "循环",
 };
 
 function formatResolutionLabel(value: string) {
@@ -112,7 +117,7 @@ const inspirationExamples: Array<{
     id: "stellar-poster",
     title: "卡芙卡轮廓宇宙海报",
     prompt:
-      "请根据【主题：崩坏星穹铁道，角色卡芙卡】自动生成一张高审美的“轮廓宇宙 / 收藏版叙事海报”风格作品。不要将画面局限于固定器物或常见容器，不要优先默认瓶子、沙漏、玻璃罩、怀表之类的常规载体，而是由 AI 根据主题自行判断并选择一个最契合、最有象征意义、轮廓最强、最适合承载完整叙事世界的主轮廓载体。这个主轮廓可以是器物、建筑、门、塔、拱门、穹顶、楼梯井、长廊、雕像、侧脸、眼睛、手掌、头骨、羽翼、面具、镜面、王座、圆环、裂缝、光幕、阴影、几何结构、空间切面、舞台框景、抽象符号或其他更有创意与主题代表性的视觉轮廓，要求合理布局。优先选择最能放大主题气质、最能形成强烈视觉记忆点、最能体现史诗感、神秘感、诗意感或设计感的轮廓，而不是最安全、最普通、最常见的容器。画面的核心不是简单把世界装进某个物体里，而是让完整的主题世界自然生长在这个主轮廓之中、之内、之上、之边界里或与其结构融为一体，形成一种“主题宇宙依附于一个象征性轮廓展开”的高级叙事效果。主轮廓必须清晰、优雅、有辨识度，并在整体构图中占据核心地位。轮廓内部或边界中需要自动生成与主题强绑定的完整叙事世界，内容应当丰富、饱满、层次清晰，包括最能代表主题的标志性场景、核心建筑或空间结构、象征符号与隐喻元素、角色关系或文明痕迹、远景中景近景的空间递进、具有命运感和情绪张力的氛围层次，以及门、台阶、桥梁、水面、烟雾、路径、光源、遗迹、机械结构、自然景观、抽象形态、生物或道具等叙事细节。所有元素必须统一、自然、有主次、有层级地融合，像一个完整世界真实孕育在这个轮廓结构之中，而不是简单拼贴、裁切填充、素材堆叠或模板化背景。整体构图需要具有强烈的收藏版海报气质与高级设计感，大结构稳定，主轮廓强烈明确，内部世界具有纵深、秩序和呼吸感，细节丰富但不拥挤，内容丰满但不杂乱，可以适度加入小比例人物剪影、远处建筑、光柱、门洞、桥、阶梯、回廊、倒影、天光或远景结构来增强尺度感、故事感与史诗感。整体画面要安静、宏大、凝练、富有余味，不要平均铺满，不要廉价热闹，不要无重点堆砌。风格融合收藏版电影海报构图、高级叙事型视觉设计、梦幻水彩质感与纸张印刷品气质，强调纸张颗粒感、边缘飞白、水彩刷痕、轻微晕染、空气透视、柔和雾化、局部体积光、光雾穿透、大面积留白与克制版式，让画面看起来像设计师完成的高端收藏版视觉作品，而不是普通 AI 跑图。整体气质要高级、诗意、宏大、神圣、怀旧、安静、具有传说感和叙事感。色彩由 AI 根据主题自动判断并匹配最合适的高级配色方案，但必须保持统一、克制、耐看、低饱和、高级，不要杂乱高饱和，不要廉价霓虹感，不要塑料数码感。配色可以围绕黑金灰、冷蓝灰、雾白灰、褐红米白、暗铜、旧纸色、深海蓝、暮色紫、银灰等体系自由变化，但必须始终服务主题，并保持海报级审美与整体和谐。最终要求：第一眼有强烈的主题识别度和轮廓记忆点，第二眼有完整丰富的叙事世界，第三眼仍有细节和余味。轮廓选择必须具有创意和主题匹配度，尽量避免重复、保守、常见的容器套路，优先选择更有象征性、更有空间感、更有设计潜力的轮廓形式。不要普通背景拼接，不要生硬裁切，不要模板化奇幻素材，不要游戏宣传图感，不要过度卡通化，不要过度写实导致失去艺术感，不要形式大于内容。如果合适，可以自然加入低调克制的标题、编号、签名或落款，让它更像收藏版海报设计的一部分，但不要喧宾夺主。",
+      "请根据【主题：崩坏星穹铁道，角色卡芙卡】自动生成一张高审美的“轮廓宇宙 / 收藏版叙事海报”风格作品。不要将画面局限于固定器物或常见容器，不要优先默认瓶子、沙漏、玻璃罩、怀表之类的常规载体，而是由 AI 根据主题自行判断并选择一个最契合、最有象征意义、轮廓最强、最适合承载完整叙事世界的主轮廓载体。这个主轮廓可以是器物、建筑、门、塔、拱门、穹顶、楼梯井、长廊、雕像、侧脸、眼睛、手掌、头骨、羽翼、面具、镜面、王座、圆环、裂缝、光幕、阴影、几何结构、空间切面、舞台框景、抽象符号或其他更有创意与主题代表性的视觉轮廓，要求合理布局。优先选择最能放大主题气质、最能形成强烈视觉记忆点、最能体现史诗感、神秘感、诗意感或设计感的轮廓，而不是最安全、最普通、最常见的容器。画面的核心不是简单把世界装进某个物体里，而是让完整的主题世界自然生长在这个主轮廓之中、之内、之上、之边界里或与其结构融为一体，形成一种“主题宇宙依附于一个象征性轮廓展开”的高级叙事效果。主轮廓必须清晰、优雅、有辨识度，并在整体构图中占据核心地位。轮廓内部或边界中需要自动生成与主题强绑定的完整叙事世界，内容应当丰富、饱满、层次清晰，包括最能代表主题的标志性场景、核心建筑或空间结构、象征符号与隐喻元素、角色关系或文明痕迹、远景中景近景的空间递进、具有命运感和情绪张力的氛围层次，以及门、台阶、桥梁、水面、烟雾、路径、光源、遗迹、机械结构、自然景观、抽象形态、生物或道具等叙事细节。所有元素必须统一、自然、有主次、有层级地融合，像一个完整世界真实孕育在这个轮廓结构之中，而不是简单拼贴、裁切填充、素材堆叠或模板化背景。整体构图需要具有强烈的收藏版海报气质与高级设计感，大结构稳定，主轮廓强烈明确，内部世界具有纵深、秩序和呼吸感，细节丰富但不拥挤，内容丰满但不杂乱，可以适度加入小比例人物剪影、远处建筑、光柱、门洞、桥、阶梯、回廊、倒影、天光或远景结构来增强尺度感、故事感与史诗感。整体画面要安静、宏大、凝练、富有余味，不要平均铺满，不要廉价热闹，不要无重点堆砌。风格融合收藏版电影海报构图、高级叙事型视觉设计、梦幻水彩质感与纸张印刷品气质，强调纸张颗粒感、边缘飞白、水彩刷痕、轻微晕染、空气透视、柔和雾化、局部体积光、光雾穿透、大面积留白与克制版式，让画面看起来像设计师完成的高端收藏版视觉作品，而不是普通 AI 跑图。整体气质要高级、诗意、宏大、神圣、怀旧、安静、具有传说感和叙事感。色彩由 AI 根据主题自动判断并匹配最合适的高级配色方案，但必须保持统一、克制、耐看、低饱和、高级，不要杂乱高饱和，不要廉价霓虹感，不要塑料数码感。配色可以围绕黑金灰、冷蓝灰、雾白灰、褐红米白、暗铜、旧纸色、深海蓝、暮色紫、银灰等体系自由变化，但必须始终服务主题，并保持海报级审美与整体和谐。最终要求：第一眼有强烈的主题识别度和轮廓记忆点，第二眼有完整丰富的叙事世界，第三眼仍有细节和余味。轮廓选择必须具有创意 and 主题匹配度，尽量避免重复、保守、常见的容器套路，优先选择更有象征性、更有空间感、更有设计潜力的轮廓形式。不要普通背景拼接，不要生硬裁切，不要模板化奇幻素材，不要游戏宣传图感，不要过度卡通化，不要过度写实导致失去艺术感，不要形式大于内容。如果合适，可以自然加入低调克制的标题、编号、签名或落款，让它更像收藏版海报设计的一部分，但不要喧宾夺主。",
     hint: "适合高审美叙事海报、角色宇宙主题视觉、收藏版概念海报。",
     count: 1,
     tone: "from-[#17131f] via-[#4c2d45] to-[#b79b8b]",
@@ -121,7 +126,7 @@ const inspirationExamples: Array<{
     id: "qinghua-museum-infographic",
     title: "青花瓷博物馆图鉴",
     prompt:
-      "请根据“青花瓷”自动生成一张“博物馆图鉴式中文拆解信息图”。要求整张图兼具真实写实主视觉、结构拆解、中文标注、材质说明、纹样寓意、色彩含义和核心特征总结。你需要根据主题自动判断最合适的主体对象、服饰体系、器物结构、时代风格、关键部件、材质工艺、颜色方案与版式结构，用户无需再提供其他信息。整体风格应为：国家博物馆展板、历史服饰图鉴、文博专题信息图，而不是普通海报、古风写真、电商详情页或动漫插画。背景采用米白、绢纸白、浅茶色等纸张质感，整体高级、克制、专业、可收藏。版式固定为：顶部：中文主标题 + 副标题 + 导语；左侧：结构拆解区，中文引线标注关键部件，并配局部特写；右上：材质 / 工艺 / 质感区，展示真实纹理小样并附说明；右中：纹样 / 色彩 / 寓意区，展示主色板、纹样样本和文化解释；底部：穿着顺序 / 构成流程图 + 核心特征总结。若主题适合人物展示，则以真实人物全身站姿为中央主体；若更适合器物或单体结构，则改为中心主体拆解图，但整体仍保持完整中文信息图形式。所有文字必须为简体中文，清晰、规整、可读，不要乱码、错字、英文或拼音。重点突出真实结构、材质差异、文化说明与图鉴气质。避免：海报感、影楼感、电商感、动漫感、cosplay感、乱标注、错结构、糊字、假材质、过度装饰。",
+      "请根据“青花瓷”自动生成一张“博物馆图鉴式中文拆解信息图”。要求整张图兼具真实写实主视觉、结构拆解、中文标注、材质说明、纹样寓意、色彩含义和核心特征总结。你需要根据主题自动判断最合适的主体对象、服饰体系、器物结构、时代风格、关键部件、材质工艺、颜色方案与版式结构，用户无需再提供其他信息。整体风格应为：国家博物馆展板、历史服饰图鉴、文博专题信息图，而不是普通海报、古风写真、电商详情页或动漫插画。背景采用米白、绢纸白、茶色等纸张质感，整体高级、克制、专业、可收藏。版式固定为：顶部：中文主标题 + 副标题 + 导语；左侧：结构拆解区，中文引线标注关键部件，并配局部特写；右上：材质 / 工艺 / 质感区，展示真实纹理小样并附说明；右中：纹样 / 色彩 / 寓意区，展示主色板、纹样样本和文化解释；底部：穿着顺序 / 构成流程图 + 核心特征总结。若主题适合人物展示，则以真实人物全身站姿为中央主体；若更适合器物或单体结构，则改为中心主体拆解图，但整体仍保持完整中文信息图形式。所有文字必须为简体中文，清晰、规整、可读，不要乱码、错字、英文或拼音。重点突出真实结构、材质差异、文化说明与图鉴气质。避免：海报感、影楼感、电商感、动漫感、cosplay感、乱标注、错结构、糊字、假材质、过度装饰。",
     hint: "适合文博专题、器物拆解、中文信息图和展板式视觉。",
     count: 1,
     tone: "from-[#0d2f5f] via-[#3a6ea5] to-[#e7dcc4]",
@@ -269,7 +274,7 @@ function buildProcessingStatus(
   count: number,
   variant: ActiveRequestState["variant"],
 ) {
-  if (mode === "generate") {
+  if (mode === "generate" || mode === "loop") {
     if (elapsedSeconds < 4) {
       return {
         title: "正在提交生成请求",
@@ -337,9 +342,11 @@ export default function ImagePage() {
   const previousSelectedConversationIdRef = useRef<string | null>(null);
   const previousTurnCountRef = useRef(0);
   const previousLastTurnKeyRef = useRef("");
+  const loopAbortRef = useRef(false);
 
   const [mode, setMode] = useState<ImageMode>("generate");
   const [imagePrompt, setImagePrompt] = useState("");
+  const [commonPrompt, setCommonPrompt] = useState("");
   const [imageCount, setImageCount] = useState("1");
   const [imageAspectRatio, setImageAspectRatio] = useState<ImageAspectRatio>("1:1");
   const [imageResolutionTier, setImageResolutionTier] = useState<ImageResolutionTier>("sd");
@@ -354,6 +361,10 @@ export default function ImagePage() {
   const [submitStartedAt, setSubmitStartedAt] = useState<number | null>(null);
   const [submitElapsedSeconds, setSubmitElapsedSeconds] = useState(0);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
+  const [viewMode, setViewMode] = useState<"grid" | "gallery">("grid");
+  const [loopCount, setLoopCount] = useState("1");
+  const [loopProgress, setLoopProgress] = useState<{ round: number; totalRounds: number; promptIndex: number; totalPrompts: number } | null>(null);
+  const [isLoopStopping, setIsLoopStopping] = useState(false);
 
   const syncRuntimeTaskState = useCallback((preferredConversationId?: string | null) => {
     const tasks = listActiveImageTasks();
@@ -660,7 +671,7 @@ export default function ImagePage() {
     textarea.style.height = "auto";
     const maxHeight = Math.min(480, Math.max(260, Math.floor(window.innerHeight * 0.42)));
     textarea.style.height = `${Math.min(textarea.scrollHeight, maxHeight)}px`;
-  }, [imagePrompt, mode]);
+  }, [imagePrompt, commonPrompt, mode]);
 
   const persistConversation = useCallback(async (conversation: ImageConversation) => {
     const normalizedConversation = normalizeConversation(conversation);
@@ -708,9 +719,45 @@ export default function ImagePage() {
     textareaRef.current?.focus();
   }, [openDraftConversation, setSourceImages]);
 
+  const handleStopLoop = useCallback(() => {
+    loopAbortRef.current = true;
+    setIsLoopStopping(true);
+    toast.info("正在停止循环任务，请等待当前请求结束...");
+  }, []);
+
+  const handleDownloadImages = useCallback(async () => {
+    if (!selectedConversationTurns.length) return;
+
+    const zip = new JSZip();
+    const folder = zip.folder(selectedConversation?.title || "chatgpt-images");
+
+    const imagesToDownload = selectedConversationTurns.flatMap((turn) =>
+      turn.images
+        .filter((img) => img.status === "success" && img.b64_json)
+        .map((img, idx) => ({
+          b64: img.b64_json!,
+          name: `image-${turn.id.slice(0, 8)}-${idx + 1}.png`,
+        }))
+    );
+
+    if (imagesToDownload.length === 0) {
+      toast.warning("没有可下载的图片");
+      return;
+    }
+
+    imagesToDownload.forEach((item) => {
+      folder?.file(item.name, item.b64, { base64: true });
+    });
+
+    const content = await zip.generateAsync({ type: "blob" });
+    saveAs(content, `${selectedConversation?.title || "images"}.zip`);
+    toast.success("图片已打包下载");
+  }, [selectedConversation?.title, selectedConversationTurns]);
+
   const { handleSelectionEditSubmit, handleRetryTurn, handleSubmit } = useImageSubmit({
     mode,
     imagePrompt,
+    commonPrompt,
     imageModel: "gpt-image-2",
     imageSources,
     maskSource,
@@ -719,6 +766,8 @@ export default function ImagePage() {
     imageSize,
     imageQuality,
     upscaleScale,
+    loopCount,
+    loopAbortRef,
     selectedConversationId,
     editorTarget,
     isSubmitting,
@@ -731,6 +780,8 @@ export default function ImagePage() {
     setActiveRequest,
     setSubmitElapsedSeconds,
     setSubmitStartedAt,
+    setLoopProgress,
+    setIsLoopStopping,
     persistConversation,
     updateConversation,
     resetComposer,
@@ -766,7 +817,11 @@ export default function ImagePage() {
         <WorkspaceHeader
           historyCollapsed={historyCollapsed}
           selectedConversationTitle={selectedConversation?.title}
+          viewMode={viewMode}
+          hasImages={selectedConversationTurns.some(t => t.images.some(i => i.status === "success"))}
           onToggleHistory={() => setHistoryCollapsed((current) => !current)}
+          onViewModeChange={setViewMode}
+          onDownloadImages={handleDownloadImages}
         />
 
         <div className="relative min-h-0 flex-1 bg-[#fcfcfb]">
@@ -785,6 +840,7 @@ export default function ImagePage() {
                 submitElapsedSeconds={submitElapsedSeconds}
                 formatConversationTime={formatConversationTime}
                 formatProcessingDuration={formatProcessingDuration}
+                viewMode={viewMode}
                 onOpenSelectionEditor={openSelectionEditor}
                 onSeedFromResult={seedFromResult}
                 onRetryTurn={handleRetryTurn}
@@ -822,35 +878,34 @@ export default function ImagePage() {
           availableQuota={availableQuota}
           sourceImages={sourceImages}
           imagePrompt={imagePrompt}
+          commonPrompt={commonPrompt}
           isSubmitting={isSubmitting}
+          loopProgress={loopProgress}
+          isLoopStopping={isLoopStopping}
+          loopCount={loopCount}
           textareaRef={textareaRef}
           uploadInputRef={uploadInputRef}
           maskInputRef={maskInputRef}
           onModeChange={setMode}
           onImageCountChange={setImageCount}
-          onImageAspectRatioChange={(value) => setImageAspectRatio(value as ImageAspectRatio)}
-          onImageResolutionTierChange={(value) => setImageResolutionTier(value as ImageResolutionTier)}
-          onImageQualityChange={(value) => setImageQuality(value as ImageQuality)}
+          onImageAspectRatioChange={setImageAspectRatio}
+          onImageResolutionTierChange={setImageResolutionTier}
+          onImageQualityChange={setImageQuality}
           onUpscaleScaleChange={setUpscaleScale}
           onPromptChange={setImagePrompt}
+          onCommonPromptChange={setCommonPrompt}
+          onLoopCountChange={setLoopCount}
           onPromptPaste={handlePromptPaste}
           onRemoveSourceImage={removeSourceImage}
           onAppendFiles={appendFiles}
           onSubmit={handleSubmit}
+          onStopLoop={handleStopLoop}
         />
       </div>
 
       <ImageEditModal
-        key={editorTarget?.turnId || "image-edit-modal"}
-        open={Boolean(editorTarget)}
-        imageName={editorTarget?.imageName || "image.png"}
-        imageSrc={editorTarget?.sourceDataUrl || ""}
-        isSubmitting={isSubmitting}
-        onClose={() => {
-          if (!isSubmitting) {
-            closeSelectionEditor();
-          }
-        }}
+        target={editorTarget}
+        onClose={closeSelectionEditor}
         onSubmit={handleSelectionEditSubmit}
       />
     </section>

@@ -37,7 +37,11 @@ type PromptComposerProps = {
   availableQuota: string;
   sourceImages: StoredSourceImage[];
   imagePrompt: string;
+  commonPrompt: string;
   isSubmitting: boolean;
+  loopProgress: { round: number; totalRounds: number; promptIndex: number; totalPrompts: number } | null;
+  isLoopStopping: boolean;
+  loopCount: string;
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   uploadInputRef: RefObject<HTMLInputElement | null>;
   maskInputRef: RefObject<HTMLInputElement | null>;
@@ -48,10 +52,13 @@ type PromptComposerProps = {
   onImageQualityChange: (value: string) => void;
   onUpscaleScaleChange: (value: string) => void;
   onPromptChange: (value: string) => void;
+  onCommonPromptChange: (value: string) => void;
+  onLoopCountChange: (value: string) => void;
   onPromptPaste: (event: ReactClipboardEvent<HTMLTextAreaElement>) => void;
   onRemoveSourceImage: (id: string) => void;
   onAppendFiles: (files: FileList | null, role: "image" | "mask") => Promise<void>;
   onSubmit: () => Promise<void>;
+  onStopLoop: () => void;
 };
 
 export function PromptComposer({
@@ -72,7 +79,11 @@ export function PromptComposer({
   availableQuota,
   sourceImages,
   imagePrompt,
+  commonPrompt,
   isSubmitting,
+  loopProgress,
+  isLoopStopping,
+  loopCount,
   textareaRef,
   uploadInputRef,
   maskInputRef,
@@ -83,10 +94,13 @@ export function PromptComposer({
   onImageQualityChange,
   onUpscaleScaleChange,
   onPromptChange,
+  onCommonPromptChange,
+  onLoopCountChange,
   onPromptPaste,
   onRemoveSourceImage,
   onAppendFiles,
   onSubmit,
+  onStopLoop,
 }: PromptComposerProps) {
   const imageQualityLabel = imageQualityOptions.find((item) => item.value === imageQuality)?.label ?? imageQuality;
   const sizeHintTooltip =
@@ -211,6 +225,21 @@ export function PromptComposer({
               </Select>
             ) : null}
 
+            {mode === "loop" ? (
+              <div className="flex items-center gap-1.5 rounded-full border border-stone-200 bg-white px-2.5 py-1">
+                <span className="text-sm font-medium text-stone-700">循环轮数</span>
+                <Input
+                  type="number"
+                  min="1"
+                  max="100"
+                  step="1"
+                  value={loopCount}
+                  onChange={(event) => onLoopCountChange(event.target.value)}
+                  className="h-8 w-[42px] border-0 bg-transparent px-0 text-center text-sm font-medium text-stone-700 shadow-none focus-visible:ring-0"
+                />
+              </div>
+            ) : null}
+
             <span className="rounded-full bg-stone-100 px-3 py-2 text-xs font-medium text-stone-600">
               剩余额度 {availableQuota}
             </span>
@@ -258,6 +287,15 @@ export function PromptComposer({
             </div>
           ) : null}
 
+          <div className="border-b border-stone-200 px-4 py-2">
+            <Textarea
+              value={commonPrompt}
+              onChange={(event) => onCommonPromptChange(event.target.value)}
+              placeholder="Common Prompt: 此处内容会自动拼接在下方每行提示词前（可选）"
+              className="min-h-[38px] max-h-[120px] resize-none border-0 bg-transparent !p-1 text-sm font-medium text-stone-600 shadow-none placeholder:text-stone-400 focus-visible:ring-0 overflow-y-auto"
+            />
+          </div>
+
           <div className="px-4 pb-2 pt-3">
             <Textarea
               ref={textareaRef}
@@ -268,7 +306,9 @@ export function PromptComposer({
                   ? "描述你想生成的画面，也可以先上传参考图"
                   : mode === "edit"
                     ? "描述你想如何修改当前图片"
-                    : "可选：描述你想增强的方向"
+                    : mode === "loop"
+                      ? "输入多行提示词，用 --- 分隔（例如：提示词1 --- 提示词2）"
+                      : "可选：描述你想增强的方向"
               }
               onPaste={onPromptPaste}
               onKeyDown={(event) => {
@@ -282,6 +322,48 @@ export function PromptComposer({
               className="min-h-[92px] max-h-[480px] resize-none border-0 bg-transparent !px-1 !pt-1 !pb-1 text-[15px] leading-7 text-stone-900 shadow-none placeholder:text-stone-400 focus-visible:ring-0 overflow-y-auto"
             />
           </div>
+
+          {loopProgress ? (
+            <div className="border-t border-stone-200 bg-stone-50/50 px-4 py-3">
+              <div className="flex items-center justify-between gap-4">
+                <div className="flex flex-1 flex-col gap-1.5">
+                  <div className="flex items-center justify-between text-[11px] font-bold tracking-wider text-stone-500 uppercase">
+                    <span>
+                      Round {loopProgress.round} / {loopProgress.totalRounds}
+                    </span>
+                    <span>
+                      Prompt {loopProgress.promptIndex} / {loopProgress.totalPrompts}
+                    </span>
+                  </div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-stone-200/50">
+                    <div
+                      className={cn(
+                        "h-full transition-all duration-500",
+                        isLoopStopping ? "bg-rose-500" : "bg-stone-900"
+                      )}
+                      style={{
+                        width: `${
+                          ((loopProgress.round - 1) * loopProgress.totalPrompts + loopProgress.promptIndex) /
+                          (loopProgress.totalRounds * loopProgress.totalPrompts) *
+                          100
+                        }%`,
+                      }}
+                    />
+                  </div>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={onStopLoop}
+                  disabled={isLoopStopping}
+                  className="h-8 rounded-full border-stone-200 bg-white px-3 text-[11px] font-bold tracking-wider text-stone-600 uppercase transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                >
+                  {isLoopStopping ? "Stopping..." : "Stop Loop"}
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
           <div className="px-4 pb-4 pt-2">
             <div className="flex items-end justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">

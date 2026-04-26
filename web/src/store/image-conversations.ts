@@ -4,7 +4,7 @@ import localforage from "localforage";
 
 import type { ImageModel, ImageQuality } from "@/lib/api";
 
-export type ImageMode = "generate" | "edit" | "upscale";
+export type ImageMode = "generate" | "edit" | "upscale" | "loop";
 
 export type StoredSourceImage = {
   id: string;
@@ -42,7 +42,14 @@ export type ImageConversationTurn = {
   images: StoredImage[];
   createdAt: string;
   status: ImageConversationStatus;
+  commonPrompt?: string;
   error?: string;
+  loopInfo?: {
+    round: number;
+    index: number;
+    totalRounds: number;
+    totalPrompts: number;
+  };
 };
 
 export type ImageConversation = {
@@ -59,6 +66,7 @@ export type ImageConversation = {
   images: StoredImage[];
   createdAt: string;
   status: ImageConversationStatus;
+  commonPrompt?: string;
   error?: string;
   turns?: ImageConversationTurn[];
 };
@@ -156,6 +164,7 @@ export function normalizeConversation(conversation: ImageConversation): ImageCon
             images: conversation.images || [],
             createdAt: conversation.createdAt,
             status: conversation.status,
+            commonPrompt: conversation.commonPrompt,
             error: conversation.error,
           }),
         ];
@@ -175,6 +184,7 @@ export function normalizeConversation(conversation: ImageConversation): ImageCon
     images: latestTurn.images,
     createdAt: latestTurn.createdAt,
     status: latestTurn.status,
+    commonPrompt: latestTurn.commonPrompt,
     error: latestTurn.error,
     turns,
   };

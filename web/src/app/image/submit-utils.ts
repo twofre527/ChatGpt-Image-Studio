@@ -41,7 +41,14 @@ export function createConversationTurn(payload: {
   images: StoredImage[];
   createdAt: string;
   status: "generating" | "success" | "error";
+  commonPrompt?: string;
   error?: string;
+  loopInfo?: {
+    round: number;
+    index: number;
+    totalRounds: number;
+    totalPrompts: number;
+  };
 }): ImageConversationTurn {
   return {
     id: payload.turnId,
@@ -57,7 +64,9 @@ export function createConversationTurn(payload: {
     images: payload.images,
     createdAt: payload.createdAt,
     status: payload.status,
+    commonPrompt: payload.commonPrompt,
     error: payload.error,
+    loopInfo: payload.loopInfo,
   };
 }
 

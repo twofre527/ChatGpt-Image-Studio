@@ -46,6 +46,7 @@ type ActiveRequestState = {
 type UseImageSubmitOptions = {
   mode: ImageMode;
   imagePrompt: string;
+  commonPrompt: string;
   imageModel: ImageModel;
   imageSources: StoredSourceImage[];
   maskSource: StoredSourceImage | null;
@@ -54,6 +55,8 @@ type UseImageSubmitOptions = {
   imageSize: string;
   imageQuality: ImageQuality;
   upscaleScale: string;
+  loopCount: string;
+  loopAbortRef: React.MutableRefObject<boolean>;
   selectedConversationId: string | null;
   editorTarget: EditorTarget | null;
   isSubmitting: boolean;
@@ -66,6 +69,8 @@ type UseImageSubmitOptions = {
   setActiveRequest: (value: ActiveRequestState | null) => void;
   setSubmitElapsedSeconds: (value: number) => void;
   setSubmitStartedAt: (value: number | null) => void;
+  setLoopProgress: (value: { round: number; totalRounds: number; promptIndex: number; totalPrompts: number } | null) => void;
+  setIsLoopStopping: (value: boolean) => void;
   persistConversation: (conversation: ImageConversation) => Promise<void>;
   updateConversation: (
     conversationId: string,
@@ -73,6 +78,8 @@ type UseImageSubmitOptions = {
   ) => Promise<void>;
   resetComposer: (nextMode?: ImageMode) => void;
 };
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function buildConversationBase(conversationId: string, draftTurn: ImageConversationTurn): ImageConversation {
   return {
@@ -89,6 +96,7 @@ function buildConversationBase(conversationId: string, draftTurn: ImageConversat
     images: draftTurn.images,
     createdAt: draftTurn.createdAt,
     status: draftTurn.status,
+    commonPrompt: draftTurn.commonPrompt,
     error: draftTurn.error,
     turns: [draftTurn],
   };
@@ -97,6 +105,7 @@ function buildConversationBase(conversationId: string, draftTurn: ImageConversat
 export function useImageSubmit({
   mode,
   imagePrompt,
+  commonPrompt,
   imageModel,
   imageSources,
   maskSource,
@@ -105,6 +114,8 @@ export function useImageSubmit({
   imageSize,
   imageQuality,
   upscaleScale,
+  loopCount,
+  loopAbortRef,
   selectedConversationId,
   editorTarget,
   isSubmitting,
@@ -117,6 +128,8 @@ export function useImageSubmit({
   setActiveRequest,
   setSubmitElapsedSeconds,
   setSubmitStartedAt,
+  setLoopProgress,
+  setIsLoopStopping,
   persistConversation,
   updateConversation,
   resetComposer,
@@ -144,6 +157,7 @@ export function useImageSubmit({
       title: buildConversationTitle("edit", prompt, upscaleScale),
       mode: "edit",
       prompt,
+      commonPrompt: commonPrompt || undefined,
       model: imageModel,
       count: 1,
       sourceImages: [
@@ -207,6 +221,7 @@ export function useImageSubmit({
       try {
         data = await editImage({
           prompt,
+          commonPrompt,
           images: fallbackImageFile ? [fallbackImageFile] : [],
           mask: mask.file,
           sourceReference,
@@ -221,6 +236,7 @@ export function useImageSubmit({
           (await dataUrlToFile(editorTarget.sourceDataUrl, editorTarget.imageName || "source.png"));
         data = await editImage({
           prompt,
+          commonPrompt,
           images: [fallbackImageFile],
           mask: mask.file,
           model: imageModel,
@@ -276,6 +292,7 @@ export function useImageSubmit({
     }
   }, [
     closeSelectionEditor,
+    commonPrompt,
     editorTarget,
     focusConversation,
     imageModel,
@@ -321,6 +338,7 @@ export function useImageSubmit({
       title: buildConversationTitle(turnMode, prompt, turnScale || upscaleScale),
       mode: turnMode,
       prompt,
+      commonPrompt: turn.commonPrompt,
       model: turn.model,
       count: expectedCount,
       size: turn.size,
@@ -365,10 +383,11 @@ export function useImageSubmit({
           const files = await Promise.all(
             turnImageSources.map((item, index) => dataUrlToFile(item.dataUrl, item.name || `reference-${index + 1}.png`)),
           );
-          const data = await editImage({ prompt, images: files, model: turn.model });
+          const data = await editImage({ prompt, commonPrompt: turn.commonPrompt, images: files, model: turn.model });
           resultItems = mergeResultImages(turnId, data.data || [], 1);
         } else {
           const data = await generateImageWithOptions(prompt, {
+            commonPrompt: turn.commonPrompt,
             model: turn.model,
             count: expectedCount,
             size: turn.size,
@@ -383,13 +402,13 @@ export function useImageSubmit({
           turnImageSources.map((item, index) => dataUrlToFile(item.dataUrl, item.name || `image-${index + 1}.png`)),
         );
         const mask = turnMaskSource ? await dataUrlToFile(turnMaskSource.dataUrl, turnMaskSource.name || "mask.png") : null;
-        const data = await editImage({ prompt, images: files, mask, model: turn.model });
+        const data = await editImage({ prompt, commonPrompt: turn.commonPrompt, images: files, mask, model: turn.model });
         resultItems = mergeResultImages(turnId, data.data || [], 1);
       }
 
       if (turnMode === "upscale") {
         const file = await dataUrlToFile(turnImageSources[0].dataUrl, turnImageSources[0].name || "upscale.png");
-        const data = await upscaleImage({ image: file, prompt, scale: turnScale || "2x", model: turn.model });
+        const data = await upscaleImage({ image: file, prompt, commonPrompt: turn.commonPrompt, scale: turnScale || "2x", model: turn.model });
         resultItems = mergeResultImages(turnId, data.data || [], 1);
       }
 
@@ -459,16 +478,157 @@ export function useImageSubmit({
       toast.error("放大模式需要一张源图");
       return;
     }
+    if (mode === "loop" && !prompt) {
+      toast.error("循环生图模式需要提示词");
+      return;
+    }
 
     const conversationId = selectedConversationId ?? makeId();
-    const turnId = makeId();
     const now = new Date().toISOString();
+
+    if (mode === "loop") {
+      const prompts = prompt
+        .split("---")
+        .map((p) => p.trim())
+        .filter(Boolean);
+      if (prompts.length === 0) {
+        toast.error("请使用 --- 分隔多个提示词");
+        return;
+      }
+
+      const totalRounds = parseInt(loopCount, 10) || 1;
+      const totalPrompts = prompts.length;
+
+      loopAbortRef.current = false;
+      setIsLoopStopping(false);
+      setIsSubmitting(true);
+      focusConversation(conversationId);
+      setLoopProgress({ round: 1, totalRounds, promptIndex: 1, totalPrompts });
+      setImagePrompt("");
+
+      try {
+        for (let r = 0; r < totalRounds; r++) {
+          for (let pIdx = 0; pIdx < prompts.length; pIdx++) {
+            if (loopAbortRef.current) break;
+
+            const p = prompts[pIdx];
+            setLoopProgress({ round: r + 1, totalRounds, promptIndex: pIdx + 1, totalPrompts });
+
+            const turnId = makeId();
+            const startedAt = Date.now();
+            const expectedCount = parsedCount;
+            const draftTurn = createConversationTurn({
+              turnId,
+              title: buildConversationTitle("generate", p, upscaleScale),
+              mode: "generate",
+              prompt: p,
+              commonPrompt: commonPrompt || undefined,
+              model: imageModel,
+              count: expectedCount,
+              size: imageSize,
+              quality: imageQuality,
+              images: createLoadingImages(expectedCount, turnId),
+              createdAt: new Date().toISOString(),
+              status: "generating",
+              loopInfo: {
+                round: r + 1,
+                index: pIdx + 1,
+                totalRounds,
+                totalPrompts,
+              },
+            });
+
+            setActiveRequest({ conversationId, turnId, mode: "generate", count: expectedCount, variant: "standard" });
+            setSubmitElapsedSeconds(0);
+            setSubmitStartedAt(startedAt);
+            startImageTask({ conversationId, turnId, mode: "generate", count: expectedCount, variant: "standard", startedAt });
+
+            if (r === 0 && pIdx === 0 && !selectedConversationId) {
+              await persistConversation(buildConversationBase(conversationId, draftTurn));
+            } else {
+              await updateConversation(conversationId, (current) => ({
+                ...(current ?? buildConversationBase(conversationId, draftTurn)),
+                turns: [...(current?.turns ?? []), draftTurn],
+              }));
+            }
+
+            try {
+              const data = await generateImageWithOptions(p, {
+                commonPrompt,
+                model: imageModel,
+                count: expectedCount,
+                size: imageSize,
+                quality: imageQuality,
+              });
+              const resultItems = mergeResultImages(turnId, data.data || [], expectedCount);
+              const failedCount = countFailures(resultItems);
+
+              await updateConversation(conversationId, (current) => ({
+                ...(current ?? buildConversationBase(conversationId, draftTurn)),
+                turns: (current?.turns ?? [draftTurn]).map((turn) =>
+                  turn.id === turnId
+                    ? {
+                        ...turn,
+                        images: resultItems,
+                        status: failedCount > 0 ? "error" : "success",
+                        error: failedCount > 0 ? `其中 ${failedCount} 张处理失败` : undefined,
+                      }
+                    : turn,
+                ),
+              }));
+            } catch (error) {
+              const message = formatImageError(error);
+              await updateConversation(conversationId, (current) => ({
+                ...(current ?? buildConversationBase(conversationId, draftTurn)),
+                turns: (current?.turns ?? [draftTurn]).map((turn) =>
+                  turn.id === turnId
+                    ? {
+                        ...turn,
+                        status: "error",
+                        error: message,
+                        images: turn.images.map((image) => ({
+                          ...image,
+                          status: "error" as const,
+                          error: message,
+                        })),
+                      }
+                    : turn,
+                ),
+              }));
+            } finally {
+              finishImageTask(conversationId, turnId);
+              setActiveRequest(null);
+              setSubmitStartedAt(null);
+            }
+
+            if (loopAbortRef.current) break;
+            
+            // Random wait 10-20s unless it's the last prompt of the last round
+            if (r < totalRounds - 1 || pIdx < prompts.length - 1) {
+              const waitMs = 10000 + Math.random() * 10000;
+              setActiveRequest({ conversationId, turnId: "waiting", mode: "generate", count: 0, variant: "standard" });
+              await sleep(waitMs);
+              setActiveRequest(null);
+            }
+          }
+          if (loopAbortRef.current) break;
+        }
+      } finally {
+        setIsSubmitting(false);
+        setLoopProgress(null);
+        setIsLoopStopping(false);
+      }
+      return;
+    }
+
+    const turnId = makeId();
     const expectedCount = mode === "generate" && imageSources.length === 0 ? parsedCount : 1;
     const draftTurn = createConversationTurn({
       turnId,
       title: buildConversationTitle(mode, prompt, upscaleScale),
       mode,
       prompt,
+      commonPrompt: commonPrompt || undefined,
       model: imageModel,
       count: expectedCount,
       size: mode === "generate" ? imageSize : undefined,
@@ -519,10 +679,11 @@ export function useImageSubmit({
           const files = await Promise.all(
             imageSources.map((item, index) => dataUrlToFile(item.dataUrl, item.name || `reference-${index + 1}.png`)),
           );
-          const data = await editImage({ prompt, images: files, model: imageModel });
+          const data = await editImage({ prompt, commonPrompt, images: files, model: imageModel });
           resultItems = mergeResultImages(turnId, data.data || [], 1);
         } else {
           const data = await generateImageWithOptions(prompt, {
+            commonPrompt,
             model: imageModel,
             count: parsedCount,
             size: imageSize,
@@ -537,13 +698,13 @@ export function useImageSubmit({
           imageSources.map((item, index) => dataUrlToFile(item.dataUrl, item.name || `image-${index + 1}.png`)),
         );
         const mask = maskSource ? await dataUrlToFile(maskSource.dataUrl, maskSource.name || "mask.png") : null;
-        const data = await editImage({ prompt, images: files, mask, model: imageModel });
+        const data = await editImage({ prompt, commonPrompt, images: files, mask, model: imageModel });
         resultItems = mergeResultImages(turnId, data.data || [], 1);
       }
 
       if (mode === "upscale") {
         const file = await dataUrlToFile(imageSources[0].dataUrl, imageSources[0].name || "upscale.png");
-        const data = await upscaleImage({ image: file, prompt, scale: upscaleScale, model: imageModel });
+        const data = await upscaleImage({ image: file, prompt, commonPrompt, scale: upscaleScale, model: imageModel });
         resultItems = mergeResultImages(turnId, data.data || [], 1);
       }
 
@@ -606,6 +767,7 @@ export function useImageSubmit({
     focusConversation,
     imageModel,
     imagePrompt,
+    commonPrompt,
     imageSources,
     makeId,
     maskSource,
@@ -625,6 +787,10 @@ export function useImageSubmit({
     sourceImages,
     updateConversation,
     upscaleScale,
+    loopCount,
+    loopAbortRef,
+    setLoopProgress,
+    setIsLoopStopping,
   ]);
 
   return {

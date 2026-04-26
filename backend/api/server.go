@@ -52,7 +52,7 @@ func NewServer(cfg *config.Config, store *accounts.Store, syncClient *cliproxy.C
 		store:      store,
 		syncClient: syncClient,
 		staticDir:  cfg.ResolvePath(cfg.Server.StaticDir),
-		reqLogs:    newImageRequestLogStore(),
+		reqLogs:    newImageRequestLogStore(cfg.ResolvePath("data/logs")),
 		officialClientFactory: func(accessToken, proxyURL string, authData map[string]any, requestConfig handler.ImageRequestConfig) imageWorkflowClient {
 			return handler.NewChatGPTClientWithProxyAndConfig(
 				accessToken,
@@ -399,6 +399,7 @@ func (s *Server) handleImageGenerations(w http.ResponseWriter, r *http.Request) 
 	var req struct {
 		Model          string `json:"model"`
 		Prompt         string `json:"prompt"`
+		CommonPrompt   string `json:"common_prompt"`
 		N              int    `json:"n"`
 		Size           string `json:"size"`
 		Quality        string `json:"quality"`
@@ -419,7 +420,7 @@ func (s *Server) handleImageGenerations(w http.ResponseWriter, r *http.Request) 
 
 	payload, err := s.executeImageGeneration(r.Context(), imageGenerationRequest{
 		Model:          req.Model,
-		Prompt:         req.Prompt,
+		Prompt:         s.resolveFinalPrompt(req.Prompt, req.CommonPrompt),
 		N:              req.N,
 		Size:           req.Size,
 		Quality:        req.Quality,
@@ -440,6 +441,7 @@ func (s *Server) handleImageEdits(w http.ResponseWriter, r *http.Request) {
 	}
 
 	prompt := strings.TrimSpace(r.FormValue("prompt"))
+	commonPrompt := strings.TrimSpace(r.FormValue("common_prompt"))
 	if prompt == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "prompt is required"})
 		return
@@ -462,7 +464,7 @@ func (s *Server) handleImageEdits(w http.ResponseWriter, r *http.Request) {
 		data, err = s.withImageResultsWithMetadata(r.Context(), "selection-edit", responseFormat, inpaintRequest.sourceAccountID, requestedModel, false, newImageRequestMetadata(prompt, "", ""), func(client imageWorkflowClient, upstreamModel string) ([]handler.ImageResult, error) {
 			return client.InpaintImageByMask(
 				r.Context(),
-				prompt,
+				s.resolveFinalPrompt(prompt, commonPrompt),
 				upstreamModel,
 				inpaintRequest.originalFileID,
 				inpaintRequest.originalGenID,
@@ -484,7 +486,7 @@ func (s *Server) handleImageEdits(w http.ResponseWriter, r *http.Request) {
 
 		payload, execErr := s.executeImageEdit(r.Context(), imageEditRequest{
 			Model:          requestedModel,
-			Prompt:         prompt,
+			Prompt:         s.resolveFinalPrompt(prompt, commonPrompt),
 			Images:         images,
 			Mask:           mask,
 			ResponseFormat: responseFormat,
@@ -520,15 +522,17 @@ func (s *Server) handleImageUpscale(w http.ResponseWriter, r *http.Request) {
 
 	scale := firstNonEmpty(r.FormValue("scale"), "2x")
 	extraPrompt := strings.TrimSpace(r.FormValue("prompt"))
+	commonPrompt := strings.TrimSpace(r.FormValue("common_prompt"))
 	prompt := fmt.Sprintf("Upscale and enhance this image to %s. Preserve composition, identity, colors, and style while improving sharpness, clarity, and fine detail.", scale)
 	if extraPrompt != "" {
 		prompt += " " + extraPrompt
 	}
+	finalPrompt := s.resolveFinalPrompt(prompt, commonPrompt)
 	requestedModel := normalizeRequestedImageModel(r.FormValue("model"), s.cfg.ChatGPT.Model)
 	responseFormat := firstNonEmpty(r.FormValue("response_format"), s.cfg.App.ImageFormat, "url")
 
 	data, err := s.withImageResultsWithMetadata(r.Context(), "upscale", responseFormat, "", requestedModel, handler.SupportsResponsesInlineEdit([][]byte{images[0]}, nil), newImageRequestMetadata(prompt, "", ""), func(client imageWorkflowClient, upstreamModel string) ([]handler.ImageResult, error) {
-		return client.EditImageByUpload(r.Context(), prompt, upstreamModel, [][]byte{images[0]}, nil)
+		return client.EditImageByUpload(r.Context(), finalPrompt, upstreamModel, [][]byte{images[0]}, nil)
 	}, r)
 	if err != nil {
 		writeImageRequestError(w, err)
@@ -1253,6 +1257,14 @@ func newRequestError(code, message string) error {
 		code:    strings.TrimSpace(code),
 		message: strings.TrimSpace(message),
 	}
+}
+
+func (s *Server) resolveFinalPrompt(userPrompt, commonPrompt string) string {
+	common := strings.TrimSpace(commonPrompt)
+	if common == "" {
+		return userPrompt
+	}
+	return common + " " + userPrompt
 }
 
 func requestErrorCode(err error) string {

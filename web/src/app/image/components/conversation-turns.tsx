@@ -85,6 +85,7 @@ type ConversationTurnsProps = {
   onOpenSelectionEditor: (conversationId: string, turnId: string, image: StoredImage, imageName: string) => void;
   onSeedFromResult: (conversationId: string, image: StoredImage, nextMode: ImageMode) => void;
   onRetryTurn: (conversationId: string, turn: ImageConversationTurn) => Promise<void>;
+  viewMode?: "grid" | "gallery";
 };
 
 export function ConversationTurns({
@@ -101,7 +102,73 @@ export function ConversationTurns({
   onOpenSelectionEditor,
   onSeedFromResult,
   onRetryTurn,
+  viewMode = "grid",
 }: ConversationTurnsProps) {
+    if (viewMode === "gallery") {
+    const allImages = turns.flatMap((turn) =>
+      turn.images.map((image, index) => ({
+        ...image,
+        turnId: turn.id,
+        turnCreatedAt: turn.createdAt,
+        index,
+      })),
+    );
+
+    return (
+      <div className="mx-auto w-full max-w-[1440px] px-4 py-8 sm:px-6">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+          {allImages.map((image) => {
+            const imageDataUrl = buildImageDataUrl(image);
+            const downloadName = buildDownloadName(image.turnCreatedAt, image.turnId, image.index);
+
+            return (
+              <div
+                key={image.id}
+                className="group relative aspect-square overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm transition-transform hover:scale-[1.02] hover:shadow-md"
+              >
+                {image.status === "success" && image.b64_json ? (
+                  <>
+                    <Zoom>
+                      <Image
+                        src={imageDataUrl}
+                        alt="Gallery item"
+                        width={512}
+                        height={512}
+                        unoptimized
+                        className="h-full w-full cursor-zoom-in object-cover"
+                      />
+                    </Zoom>
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-end gap-1.5 p-2 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100">
+                      <a
+                        href={imageDataUrl}
+                        download={downloadName}
+                        className="flex size-7 items-center justify-center rounded-lg bg-black/50 text-white backdrop-blur-sm transition hover:bg-black/70"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <Download className="size-3.5" />
+                      </a>
+                    </div>
+                  </>
+                ) : image.status === "error" ? (
+                  <div className="flex h-full flex-col items-center justify-center bg-rose-50 p-4 text-center">
+                    <RotateCcw className="mb-2 size-4 text-rose-400" />
+                    <span className="text-[10px] text-rose-600 line-clamp-2">
+                      {formatImageErrorMessage(image.error || "失败")}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="flex h-full flex-col items-center justify-center bg-stone-50">
+                    <LoaderCircle className="size-4 animate-spin text-stone-400" />
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto flex w-full max-w-[1120px] flex-col gap-8 px-4 py-8 sm:px-6">
       {turns.map((turn) => {
@@ -144,6 +211,12 @@ export function ConversationTurns({
                   <div className="min-w-0 whitespace-pre-wrap break-words rounded-[28px] bg-[#f2f2f1] px-5 py-4 text-[15px] leading-7 text-stone-800 shadow-[inset_0_1px_0_rgba(255,255,255,0.75)]">
                     {turn.prompt || "无额外提示词"}
                   </div>
+                  {turn.commonPrompt && (
+                    <div className="mt-1.5 min-w-0 whitespace-pre-wrap break-words rounded-[22px] bg-stone-100/80 px-4 py-2 text-[12px] font-medium leading-5 text-stone-500 shadow-sm">
+                      <span className="mr-2 text-stone-400 uppercase">Common:</span>
+                      {turn.commonPrompt}
+                    </div>
+                  )}
                   <button
                     type="button"
                     onClick={() => void copyPromptToClipboard(turn.prompt || "")}

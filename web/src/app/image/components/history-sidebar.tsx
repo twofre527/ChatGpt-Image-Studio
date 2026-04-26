@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+
 import { History, LoaderCircle, MessageSquarePlus, Trash2 } from "lucide-react";
 
 import { AppImage as Image } from "@/components/app-image";
@@ -36,6 +38,14 @@ export function HistorySidebar({
   onFocusConversation,
   onDeleteConversation,
 }: HistorySidebarProps) {
+  const [historyTab, setHistoryTab] = useState<"all" | "loop">("all");
+
+  const filteredConversations = conversations.filter((item) => {
+    if (historyTab === "loop") {
+      return item.mode === "loop" || item.turns?.some((t) => t.mode === "loop" || !!t.loopInfo);
+    }
+    return true;
+  });
   return (
     <aside className="order-2 max-h-[36vh] overflow-hidden rounded-[28px] border border-stone-200 bg-[#f8f8f7] shadow-[0_8px_30px_rgba(15,23,42,0.04)] lg:order-none lg:max-h-none lg:min-h-0">
       <div className="flex h-full min-h-0 flex-col">
@@ -45,9 +55,33 @@ export function HistorySidebar({
               <h2 className="text-lg font-semibold tracking-tight text-stone-900">历史记录</h2>
             </div>
             <span className="rounded-full bg-white px-3 py-1 text-xs font-medium text-stone-500 shadow-sm">
-              {conversations.length}
+              {filteredConversations.length}
             </span>
           </div>
+
+          <div className="mt-4 flex items-center gap-1 rounded-2xl bg-stone-100 p-1">
+            <button
+              type="button"
+              onClick={() => setHistoryTab("all")}
+              className={cn(
+                "flex-1 rounded-[14px] py-1.5 text-xs font-bold tracking-wider transition uppercase",
+                historyTab === "all" ? "bg-white text-stone-900 shadow-sm" : "text-stone-500 hover:text-stone-700"
+              )}
+            >
+              All
+            </button>
+            <button
+              type="button"
+              onClick={() => setHistoryTab("loop")}
+              className={cn(
+                "flex-1 rounded-[14px] py-1.5 text-xs font-bold tracking-wider transition uppercase",
+                historyTab === "loop" ? "bg-white text-stone-900 shadow-sm" : "text-stone-500 hover:text-stone-700"
+              )}
+            >
+              Loop
+            </button>
+          </div>
+
           <div className="mt-4 flex items-center gap-2">
             <Button className="h-11 flex-1 rounded-2xl bg-stone-950 text-white hover:bg-stone-800" onClick={onCreateDraft}>
               <MessageSquarePlus className="size-4" />
@@ -57,7 +91,7 @@ export function HistorySidebar({
               variant="outline"
               className="h-11 rounded-2xl border-stone-200 bg-white px-3 text-stone-600 hover:bg-stone-50"
               onClick={() => void onClearHistory()}
-              disabled={conversations.length === 0 || hasActiveTasks}
+              disabled={filteredConversations.length === 0 || hasActiveTasks}
               title={hasActiveTasks ? "有任务运行中时不能清空历史" : "清空历史记录"}
             >
               <Trash2 className="size-4" />
@@ -71,13 +105,13 @@ export function HistorySidebar({
               <LoaderCircle className="size-4 animate-spin" />
               正在读取会话记录
             </div>
-          ) : conversations.length === 0 ? (
+          ) : filteredConversations.length === 0 ? (
             <div className="px-3 py-4 text-sm leading-6 text-stone-500">
-              还没有历史记录。创建第一条图片任务后，会在这里保留缩略图和提示词摘要。
+              {historyTab === "loop" ? "还没有循环生图记录。" : "还没有历史记录。创建第一条图片任务后，会在这里保留缩略图和提示词摘要。"}
             </div>
           ) : (
             <div className="space-y-2">
-              {conversations.map((conversation) => {
+              {filteredConversations.map((conversation) => {
                 const active = conversation.id === selectedConversationId;
                 const isDeletingDisabled = activeConversationIds.has(conversation.id);
                 const previewSrc = buildConversationPreviewSource(conversation);
